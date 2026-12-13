@@ -9,7 +9,6 @@ import edu.harvard.iq.dataverse.harvest.client.HarvestingClient;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
 import edu.harvard.iq.dataverse.search.SolrSearchResult;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
-import edu.harvard.iq.dataverse.storageuse.StorageQuota;
 import edu.harvard.iq.dataverse.storageuse.StorageUseServiceBean;
 import edu.harvard.iq.dataverse.storageuse.UploadSessionQuotaLimit;
 import edu.harvard.iq.dataverse.util.FileSortFieldAndOrder;
@@ -349,12 +348,13 @@ public class DataFileServiceBean implements java.io.Serializable {
                 "OR LOWER(df.contentType) = 'application/pdf' " +
                 "OR LOWER(df.contentType) = 'application/zipped-shapefile') " +
                 "AND df.restricted = false " +
-                "AND (df.previewImageFail IS NULL OR df.previewImageFail = false)";
+                "AND (df.previewImageFail IS NULL OR df.previewImageFail = false) " +
+                // Same order as DatasetVersion.fileMetadatas (@OrderBy("label, id")).
+                "ORDER BY fm.label, fm.id";
         return em.createQuery(jpql, FileMetadata.class)
                 .setParameter("datasetVersionId", datasetVersionId)
                 .getResultList();
     }
-
     public FileMetadata findFileMetadata(Long fileMetadataId) {
         return em.find(FileMetadata.class, fileMetadataId);
     }
@@ -1623,15 +1623,12 @@ public class DataFileServiceBean implements java.io.Serializable {
      */
     public UploadSessionQuotaLimit getUploadSessionQuotaLimit(DvObjectContainer parent) {
         DvObjectContainer testDvContainer = parent; 
-        StorageQuota quota = testDvContainer.getStorageQuota();
+        Long quota = testDvContainer.getStorageQuota();
         while (quota == null && testDvContainer.getOwner() != null) {
             testDvContainer = testDvContainer.getOwner();
             quota = testDvContainer.getStorageQuota();
-            if (quota != null) {
-                break;
-            }
-        }    
-        if (quota == null || quota.getAllocation() == null) {
+        }
+        if (quota == null) {
             return null; 
         }
         
@@ -1640,7 +1637,7 @@ public class DataFileServiceBean implements java.io.Serializable {
         // DvObjectContainer on which the storage quota is defined:
         Long currentSize = currentStorageSizeInBytes(testDvContainer);
         
-        return new UploadSessionQuotaLimit(quota.getAllocation(), currentSize);
+        return new UploadSessionQuotaLimit(quota, currentSize);
     }
 
     public Long currentStorageSizeInBytes(DvObjectContainer dvObjectContainer) {

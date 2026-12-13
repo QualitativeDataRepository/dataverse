@@ -2,8 +2,9 @@ package edu.harvard.iq.dataverse.util;
 
 import org.apache.commons.text.StringEscapeUtils;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.safety.Cleaner;
 import org.jsoup.safety.Safelist;
-import org.jsoup.parser.Parser;
 
 /**
  * Provides utility methods for sanitizing and processing HTML content.
@@ -16,6 +17,8 @@ import org.jsoup.parser.Parser;
  * @author rmp553
  */
 public class MarkupChecker {
+
+    private static final Cleaner TEXT_ONLY_CLEANER = new Cleaner(Safelist.none());
 
     /**
      * Sanitizes the provided HTML content using a customizable configuration.
@@ -69,14 +72,14 @@ public class MarkupChecker {
     public static String sanitizeBasicHTML(String unsafe) {
         return sanitizeHTML(unsafe, false, false);
     }
-        
+
     /**
      * Sanitizes the provided HTML content using an advanced configuration.
      * <p>
      * This configuration preserves class attributes and adds "noopener noreferrer nofollow"
      * attributes to <a> tags to enhance security and usability.
      * </p>
-     * 
+     *
      * @param unsafe the HTML content to be sanitized; may contain unsafe or untrusted elements.
      * @return a sanitized HTML string, free from potentially harmful content.
      */
@@ -86,20 +89,20 @@ public class MarkupChecker {
 
     /**
      * Removes all HTML tags from the provided content, leaving only plain text.
-     * 
+     *
      * @param unsafe the HTML content to process; may contain HTML tags.
      * @return the plain text content with all HTML tags removed, or {@code null} if the input is {@code null}.
+     *         The result is plain text, not HTML-escaped output; callers rendering it as HTML must escape it.
      */
-    public static String stripAllTags(String unsafe) {
-
+    public static String plainTextWithAllTagsStripped(String unsafe) {
         if (unsafe == null) {
             return null;
         }
 
-        return Parser.unescapeEntities(Jsoup.clean(unsafe, Safelist.none()), true);
-
+        Document parsed = Jsoup.parseBodyFragment(unsafe);
+        return TEXT_ONLY_CLEANER.clean(parsed).body().text();
     }
-    
+
     /**
      * Escapes special characters in the provided string into their corresponding HTML entities.
      *
@@ -107,7 +110,6 @@ public class MarkupChecker {
      * @return a string with HTML entities escaped.
      */
     public static String escapeHtml(String unsafe) {
-         return StringEscapeUtils.escapeHtml4(unsafe);
+        return StringEscapeUtils.escapeHtml4(unsafe);
     }
-
 }

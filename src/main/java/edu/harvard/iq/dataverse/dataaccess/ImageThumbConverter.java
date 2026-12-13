@@ -74,7 +74,6 @@ public class ImageThumbConverter {
     }
 
     public static boolean isThumbnailAvailable(DataFile file) {
-        logger.fine("isThumbnailAvailable called for " + file.getId());
         if(file.isPreviewImageAvailable()) {
             return true;
         }
@@ -180,7 +179,6 @@ public class ImageThumbConverter {
             logger.warning("Failed to persist thumbnail status for file " + file.getId() + ": " + ex.getMessage());
         }
     }
-
     // Note that this method works on ALL file types for which thumbnail 
     // generation is supported - image/*, pdf; 
     // not just on images! The type differentiation is handled inside 

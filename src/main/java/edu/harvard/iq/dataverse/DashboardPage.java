@@ -44,6 +44,8 @@ public class DashboardPage implements java.io.Serializable {
     DataverseSession session;
     @Inject
     NavigationWrapper navigationWrapper;
+    @Inject
+    PermissionsWrapper permissionsWrapper;
 
     /*
      in breadcrumbs the dashboard page always appears as if it belongs to the 
@@ -68,7 +70,7 @@ public class DashboardPage implements java.io.Serializable {
                 logger.info("Unable to redirect user to Shibboleth login page");
                 return "";
             }            
-        } else if (!isSuperUser()) {
+        } else if (!(isSuperUser() || permissionsWrapper.isSuperuserOnSomeDvObject())) {
             return navigationWrapper.notAuthorized();
         }
 

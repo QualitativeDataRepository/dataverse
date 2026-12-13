@@ -107,7 +107,6 @@ import jakarta.faces.event.ValueChangeEvent;
 import jakarta.faces.view.ViewScoped;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.persistence.OptimisticLockException;
@@ -520,7 +519,13 @@ public class DatasetPage implements java.io.Serializable {
         }
 
         if (!readOnly) {
-            DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE);
+            DatasetThumbnail datasetThumbnail = null;
+            // null id means we're creating a new dataset and there's no thumbnail yet (and we can't call permissionService.on())
+            if (dataset.getId() != null) {
+                boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+                datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE,
+                        canViewUnpublished);
+            }
             if (datasetThumbnail == null) {
                 thumbnailString = "";
                 return null;
@@ -1470,16 +1475,13 @@ public class DatasetPage implements java.io.Serializable {
      * For use in the Dataset page
      * @return
      */
-    public boolean isSuperUser(){
+    public boolean isActAsSuperuserOnDataset(){
 
         if (!this.isSessionUserAuthenticated()){
             return false;
         }
 
-        if (this.session.getUser().isSuperuser()){
-            return true;
-        }
-        return false;
+        return permissionService.isSuperuserOn(session.getUser(), dataset);
     }
     /**
      * Check Dataset related permissions
@@ -4183,7 +4185,7 @@ public class DatasetPage implements java.io.Serializable {
                     // have been created in the dataset.
                     dataset = datasetService.find(dataset.getId());
 
-                    boolean ignoreUploadFileLimits = this.session.getUser() != null ? this.session.getUser().isSuperuser() : false;
+                    boolean ignoreUploadFileLimits = isActAsSuperuserOnDataset();
                     List<DataFile> filesAdded = ingestService.saveAndAddFilesToDataset(dataset.getOrCreateEditVersion(), newFiles, null, true, ignoreUploadFileLimits);
                     if (filesAdded.size() < nNewFiles) {
                         // Not all files were saved
@@ -5735,6 +5737,7 @@ public class DatasetPage implements java.io.Serializable {
 
     private boolean showLinkingPopup = false;
     private boolean showUnLinkingPopup = false;
+    private Boolean privateUrlAccess = null;
     private Boolean anonymizedAccess = null;
 
 
@@ -5772,13 +5775,22 @@ public class DatasetPage implements java.io.Serializable {
 
     public boolean isAnonymizedAccess() {
         if (anonymizedAccess == null) {
-            if (session.getUser() instanceof PrivateUrlUser && workingVersion.isDraft()) {
+            if (isPrivateUrlAccess()) {
                 anonymizedAccess = ((PrivateUrlUser) session.getUser()).hasAnonymizedAccess();
             } else {
                 anonymizedAccess = false;
             }
         }
         return anonymizedAccess;
+    }
+
+    public boolean isPrivateUrlAccess() {
+        if(privateUrlAccess == null) {
+            privateUrlAccess = session.getUser() instanceof PrivateUrlUser && workingVersion.isDraft();
+        } else {
+            privateUrlAccess = false;
+        }
+        return privateUrlAccess;
     }
 
     public boolean isAnonymizedPrivateUrl() {
@@ -6577,7 +6589,7 @@ public class DatasetPage implements java.io.Serializable {
             }
             for (FileMetadata fmd : workingVersion.getFileMetadatas()) {
                 for (FileMetadata fm : embargoFMs) {
-                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isSuperUser()||!fmd.getDataFile().isReleased())) {
+                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isActAsSuperuserOnDataset()||!fmd.getDataFile().isReleased())) {
                         Embargo emb = fmd.getDataFile().getEmbargo();
                         if (emb != null) {
                             logger.fine("Before: " + emb.getDataFiles().size());
@@ -6772,7 +6784,7 @@ public class DatasetPage implements java.io.Serializable {
             }
             for (FileMetadata fmd : workingVersion.getFileMetadatas()) {
                 for (FileMetadata fm : retentionFMs) {
-                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isSuperUser()||!fmd.getDataFile().isReleased())) {
+                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isActAsSuperuserOnDataset()||!fmd.getDataFile().isReleased())) {
                         Retention ret = fmd.getDataFile().getRetention();
                         if (ret != null) {
                             logger.fine("Before: " + ret.getDataFiles().size());

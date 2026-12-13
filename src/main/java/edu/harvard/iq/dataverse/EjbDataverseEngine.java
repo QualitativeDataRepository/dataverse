@@ -14,6 +14,7 @@ import edu.harvard.iq.dataverse.authorization.groups.GroupServiceBean;
 import edu.harvard.iq.dataverse.authorization.groups.impl.explicit.ExplicitGroupServiceBean;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.confirmemail.ConfirmEmailServiceBean;
+import edu.harvard.iq.dataverse.validation.PasswordValidatorServiceBean;
 import edu.harvard.iq.dataverse.datacapturemodule.DataCaptureModuleServiceBean;
 import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
 import edu.harvard.iq.dataverse.engine.command.Command;
@@ -190,10 +191,13 @@ public class EjbDataverseEngine {
     
     @EJB
     ConfirmEmailServiceBean confirmEmailService;
-    
+
     @EJB
     MailServiceBean mailService;
 
+    @EJB
+    PasswordValidatorServiceBean passwordValidatorService;
+    
     @EJB
     StorageUseServiceBean storageUseService;
 
@@ -656,6 +660,11 @@ public class EjbDataverseEngine {
                 @Override
                 public MailServiceBean mail() {
                     return mailService;
+                }
+                
+                @Override
+                public PasswordValidatorServiceBean passwordValidation() {
+                    return passwordValidatorService;
                 }
                 
                 @Override

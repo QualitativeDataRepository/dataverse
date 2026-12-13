@@ -21,6 +21,7 @@ import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
 
 import java.io.IOException;
@@ -33,8 +34,9 @@ import jakarta.persistence.Query;
  * @author skraffmi
  * @author Leonid Andreev 
  */
-@RequiredPermissions(Permission.PublishDataset)
+@RequiredPermissions({})
 public class UningestFileCommand extends AbstractVoidCommand  {
+
 
     private static final Logger logger = Logger.getLogger(UningestFileCommand.class.getCanonicalName());
     final DataFile uningest;
@@ -47,10 +49,10 @@ public class UningestFileCommand extends AbstractVoidCommand  {
     @Override
     protected void executeImpl(CommandContext ctxt) throws CommandException {
         
-        // first check if user is authenticated (not needed with @RequiredPermissions(Permission.PublishDataset) above?
-        if (!(getUser() instanceof AuthenticatedUser)) {
-            throw new PermissionException("Uningest File can only be called by User with the PublishDataset permission.",
-                this,  Collections.singleton(Permission.EditDataset), uningest);
+        // first check if user is a scoped superuser
+        if (!ctxt.permissions().isSuperuserOn(getUser(), uningest)) {
+            throw new PermissionException(BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"), this,
+                    Collections.singleton(Permission.EditDataset), uningest);
         }
         
         // is this actually a tabular data file?

@@ -26,6 +26,9 @@ public class SearchUtil {
         if (query == null) {
             return null;
         }
+        if (query.contains("{!")) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in search queries.");
+        }
         /**
          * In general, don't mutate the query - 
          * because we want to support advanced search queries like
@@ -40,6 +43,13 @@ public class SearchUtil {
                 .replaceAll("datasetPersistentIdentifier:doi:", "datasetPersistentIdentifier:doi\\\\:")
                 .replaceAll("datasetPersistentIdentifier:hdl:", "datasetPersistentIdentifier:hdl\\\\:");
         return query;
+    }
+
+    public static String sanitizeFilterQuery(String filterQuery) {
+        if (filterQuery != null && filterQuery.contains("{!")) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in filter queries.");
+        }
+        return filterQuery;
     }
 
     public static SolrInputDocument createSolrDoc(DvObjectSolrDoc dvObjectSolrDoc) {
@@ -206,7 +216,6 @@ public class SearchUtil {
 
         return queryBuilder.toString().trim();
     }
-
 
     /**
      * @return Null if supplied point is null or whitespace.
