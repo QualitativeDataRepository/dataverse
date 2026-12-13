@@ -104,8 +104,6 @@ public class Files extends AbstractApiBean {
     SystemConfig systemConfig;
     @EJB
     SettingsServiceBean settingsService;
-    @EJB
-    FileDownloadServiceBean fileDownloadService;
     @Inject
     MakeDataCountLoggingServiceBean mdcLogService;
     @Inject
@@ -381,7 +379,7 @@ public class Files extends AbstractApiBean {
     /**
      * Delete an Existing File 
      * 
-     * @param id file ID or peristent ID
+     * @param fileIdOrPersistentId file ID or peristent ID
      */
     @DELETE
     @AuthRequired
@@ -656,7 +654,7 @@ public class Files extends AbstractApiBean {
     @Path("{id}/metadata")
     @Operation(summary = "Returns published file metadata",
             description = "Returns the latest published metadata for a data file as JSON text.")
-    public Response getFileMetadata(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
+    public Response getFileMetadata(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
         //ToDo - versionId is not used - can't get metadata for earlier versions
         DataverseRequest req;
             try {
@@ -701,8 +699,8 @@ public class Files extends AbstractApiBean {
     @Path("{id}/metadata/draft")
     @Operation(summary = "Returns draft file metadata",
             description = "Returns draft metadata for a data file when the requester may access the draft.")
-    public Response getFileMetadataDraft(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
-        return getFileMetadata(crc, fileIdOrPersistentId, versionId, uriInfo, headers, response, true);
+    public Response getFileMetadataDraft(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
+        return getFileMetadata(crc, fileIdOrPersistentId, uriInfo, headers, response, true);
     }
 
     @POST
