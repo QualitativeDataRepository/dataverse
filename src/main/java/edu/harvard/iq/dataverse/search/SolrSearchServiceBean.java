@@ -135,6 +135,9 @@ public class SolrSearchServiceBean implements SearchService {
 
         SolrQuery solrQuery = new SolrQuery();
         query = SearchUtil.sanitizeQuery(query);
+        for (String filterQuery : filterQueries) {
+            solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
+        }
         boolean avoidJoin = FeatureFlags.AVOID_EXPENSIVE_SOLR_JOIN.enabled();
         String permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, onlyDatatRelatedToMe, addFacets, avoidJoin);
         if(settingsService.isTrueForKey(SettingsServiceBean.Key.SolrFullTextIndexing, false)) {
@@ -169,9 +172,6 @@ public class SolrSearchServiceBean implements SearchService {
         solrQuery.setParam("facet.query", "*");
         solrQuery.addFacetField(SearchFields.TYPE); // this one is always performed
 
-        for (String filterQuery : filterQueries) {
-            solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
-        }
         if (geoPoint != null && !geoPoint.isBlank() && geoRadius != null && !geoRadius.isBlank()) {
             solrQuery.setParam("pt", geoPoint);
             solrQuery.setParam("d", geoRadius);
