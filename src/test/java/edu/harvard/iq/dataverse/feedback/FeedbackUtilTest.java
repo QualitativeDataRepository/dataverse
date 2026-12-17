@@ -7,6 +7,7 @@ import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
 import edu.harvard.iq.dataverse.mocks.MocksFactory;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import edu.harvard.iq.dataverse.util.json.JsonParser;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
@@ -464,17 +465,16 @@ public class FeedbackUtilTest {
     }
 
     @Test
-    public void testGatherFeedbackOnDeaccessionedDatasetAndFileUsesGenericContactGreeting() {
+    public void testGatherFeedbackOnDeaccessionedDatasetAndFileUsesGenericContactGreeting() throws IOException, JsonParseException {
+        JsonObject datasetJson = JsonUtil.getJsonObjectFromFile("tests/data/datasetContacts1.json");
+        JsonParser jsonParser = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService, templateService);
+        DatasetVersion version = jsonParser.parseDatasetVersion(datasetJson.getJsonObject("datasetVersion"));
+        version.setVersionState(DatasetVersion.VersionState.RELEASED);
+
         Dataset dataset = new Dataset();
-        Dataset previousDataset = dsVersion2.getDataset();
-        dsVersion2.setDataset(dataset);
-        dataset.setVersions(Arrays.asList(dsVersion2));
-        DatasetVersion deaccessionedVersion;
-        try {
-            deaccessionedVersion = dsVersion2.cloneDatasetVersion();
-        } finally {
-            dsVersion2.setDataset(previousDataset);
-        }
+        version.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(version));
+        DatasetVersion deaccessionedVersion = version.cloneDatasetVersion();
         deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
         deaccessionedVersion.setDataset(dataset);
         dataset.setVersions(Arrays.asList(deaccessionedVersion));
@@ -495,7 +495,7 @@ public class FeedbackUtilTest {
         Feedback fileFeedback = FeedbackUtil.gatherFeedback(dataFile, dataverseSessionNull, "nice file", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
 
         for (Feedback feedback : Arrays.asList(datasetFeedback, fileFeedback)) {
-            assertTrue(feedback.getBody().contains("Hello Dataset Contacts,"));
+            assertTrue(feedback.getBody().contains(BundleUtil.getStringFromBundle("contact.context.dataset.greeting.helloFirstLast", Arrays.asList(BundleUtil.getStringFromBundle("contact.context.dataset.greeting.deaccessionedDatasetContacts")))));
             assertFalse(feedback.getBody().contains("Tom Brady"));
             assertFalse(feedback.getBody().contains("Homer Simpson"));
         }
