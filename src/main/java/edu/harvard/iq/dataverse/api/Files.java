@@ -20,6 +20,7 @@ import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.*;
 import edu.harvard.iq.dataverse.export.ExportService;
+import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import io.gdcc.spi.export.ExportException;
 import edu.harvard.iq.dataverse.externaltools.ExternalTool;
 import edu.harvard.iq.dataverse.externaltools.ExternalToolHandler;
@@ -43,7 +44,6 @@ import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -62,7 +62,6 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import jakarta.ws.rs.core.Response.Status;
 
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.*;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
@@ -90,7 +89,9 @@ public class Files extends AbstractApiBean {
     @EJB
     DatasetVersionServiceBean datasetVersionService;
     @EJB
-    DataverseServiceBean dataverseService;    
+    DataverseServiceBean dataverseService;
+    @EJB
+    FileDownloadServiceBean fileDownloadService;
     @EJB
     IngestServiceBean ingestService;
     @Inject
@@ -103,8 +104,6 @@ public class Files extends AbstractApiBean {
     SystemConfig systemConfig;
     @EJB
     SettingsServiceBean settingsService;
-    @EJB
-    FileDownloadServiceBean fileDownloadService;
     @Inject
     MakeDataCountLoggingServiceBean mdcLogService;
     @Inject
@@ -192,7 +191,8 @@ public class Files extends AbstractApiBean {
         try {
             engineSvc.submit(new RestrictFileCommand(dataFile, dataverseRequest, restrict, enableAccessRequest, termsOfAccess));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem trying to update restriction status on " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.restrict.failure.commandError"));
         }
 
         // update the dataset
@@ -203,9 +203,11 @@ public class Files extends AbstractApiBean {
             if (!TermsOfUseAndAccessValidator.isTOUAValid(dataFile.getOwner().getLatestVersion().getTermsOfUseAndAccess(), null)) {
                 return conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         }
 
         return ok("File " + dataFile.getDisplayName() + returnMessage);
@@ -377,7 +379,7 @@ public class Files extends AbstractApiBean {
     /**
      * Delete an Existing File 
      * 
-     * @param id file ID or peristent ID
+     * @param fileIdOrPersistentId file ID or peristent ID
      */
     @DELETE
     @AuthRequired
@@ -406,9 +408,10 @@ public class Files extends AbstractApiBean {
             try {
                 commandEngine.submit(update_cmd);
             } catch (CommandException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + " (CommandException): " + ex.getMessage());
+                return commandExceptionResponse(ex, BAD_REQUEST,
+                        BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             } catch (EJBException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + "(EJBException): " + ex.getMessage());
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             }
     
             if (deletePhysicalFile) {
@@ -651,7 +654,7 @@ public class Files extends AbstractApiBean {
     @Path("{id}/metadata")
     @Operation(summary = "Returns published file metadata",
             description = "Returns the latest published metadata for a data file as JSON text.")
-    public Response getFileMetadata(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
+    public Response getFileMetadata(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
         //ToDo - versionId is not used - can't get metadata for earlier versions
         DataverseRequest req;
             try {
@@ -696,15 +699,15 @@ public class Files extends AbstractApiBean {
     @Path("{id}/metadata/draft")
     @Operation(summary = "Returns draft file metadata",
             description = "Returns draft metadata for a data file when the requester may access the draft.")
-    public Response getFileMetadataDraft(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
-        return getFileMetadata(crc, fileIdOrPersistentId, versionId, uriInfo, headers, response, true);
+    public Response getFileMetadataDraft(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String fileIdOrPersistentId, @Parameter(description = "Dataset version selector.") @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response, Boolean getDraft) throws WrappedResponse, Exception {
+        return getFileMetadata(crc, fileIdOrPersistentId, uriInfo, headers, response, true);
     }
 
     @POST
     @AuthRequired
     @Path("{id}/uningest")
     @Operation(summary = "Uningests a data file",
-            description = "Converts an ingested tabular data file back to a regular file when the requester is a superuser.")
+            description = "Converts an ingested tabular data file back to a regular file when there was a failure or the requester is a scoped superuser.")
     public Response uningestDatafile(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
 
         DataFile dataFile;
@@ -764,24 +767,24 @@ public class Files extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/reingest")
     @Operation(summary = "Reingests a data file",
-            description = "Starts ingest processing for a data file when the requester is a superuser.")
+            description = "Starts ingest processing for a data file when the requester is a scoped superuser.")
     public Response reingest(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
-
         AuthenticatedUser u;
         try {
             u = getRequestAuthenticatedUserOrDie(crc);
-            if (!u.isSuperuser()) {
-                return error(FORBIDDEN, "This API call can be used by superusers only");
-            }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
-        
+
         DataFile dataFile;
         try {
             dataFile = findDataFileOrDie(id);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "File not found for given id.");
+        }
+
+        if (!permissionSvc.isSuperuserOn(u, dataFile)) {
+            return error(FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         Dataset dataset = dataFile.getOwner();
@@ -865,16 +868,14 @@ public class Files extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/extractNcml")
     @Operation(summary = "Extracts NcML metadata",
-            description = "Extracts NcML metadata from a data file when the requester is a superuser.")
+            description = "Extracts NcML metadata from a data file when the requester is a scoped superuser.")
     public Response extractNcml(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                // We can always make a command in the future if there's a need
-                // for non-superusers to call this API.
-                return error(FORBIDDEN, "This API call can be used by superusers only");
-            }
             DataFile dataFileIn = findDataFileOrDie(id);
+            if (!permissionSvc.isSuperuserOn(au, dataFileIn)) {
+                return error(FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
             java.nio.file.Path tempLocationPath = null;
             boolean successOrFail = ingestService.extractMetadataNcml(dataFileIn, tempLocationPath);
             NullSafeJsonBuilder result = NullSafeJsonBuilder.jsonObjectBuilder()
@@ -945,6 +946,19 @@ public class Files extends AbstractApiBean {
 
         boolean preview = false;
         String locale = null;
+        GuestbookResponse guestbookResponse = null;
+
+        // Find the file
+        DataFile dataFile;
+        try {
+            dataFile = findDataFileOrDie(fileId);
+        } catch (WrappedResponse ex) {
+            return notFound("File not found for given id: " + fileId);
+        }
+
+        // Get the current user and create a request object
+        User user = getRequestUser(crc);
+        DataverseRequest req = createDataverseRequest(user);
 
         // Parse request body for parameters
         if (StringUtils.isNotBlank(jsonBody)) {
@@ -956,7 +970,10 @@ public class Files extends AbstractApiBean {
                 if (jsonObject.containsKey("locale")) {
                     locale = jsonObject.getString("locale");
                 }
-            } catch (JsonParsingException | NullPointerException e) {
+                if (jsonObject.containsKey("guestbookResponse")) {
+                    guestbookResponse = getGuestbookResponseFromBody(dataFile, GuestbookResponse.DOWNLOAD, jsonBody, user);
+                }
+            } catch (JsonParsingException | NullPointerException | JsonParseException e) {
                 logger.warning("Error parsing JSON: " + e.getMessage());
                 // Return a proper error response for malformed JSON
                 return error(Response.Status.BAD_REQUEST, "Invalid JSON format in request body.");
@@ -964,14 +981,6 @@ public class Files extends AbstractApiBean {
         }
 
         try {
-            // Find the file
-            DataFile dataFile;
-            try {
-                dataFile = findDataFileOrDie(fileId);
-            } catch (WrappedResponse ex) {
-                return notFound("File not found for given id: " + fileId);
-            }
-
             // Find the external tool
             ExternalTool externalTool = externalToolService.findById(externalToolId);
             if (externalTool == null) {
@@ -993,20 +1002,29 @@ public class Files extends AbstractApiBean {
                     ") does not match file content type (" + fileContentType + ").");
             }
 
-            // Get the current user and create a request object
-            User user = getRequestUser(crc);
-            DataverseRequest req = createDataverseRequest(user);
-
-            // Get the latest file metadata
-            FileMetadata fileMetadata = dataFile.getLatestFileMetadata();
+            // Get the best available file metadata
+            // We will use the latest published, if it is a published file. 
+            // Otherwise we'll try to look up a draft. If this is an 
+            // unpublished draft file, the permission logic below will check 
+            // whether this user is allowed to see it.
+            // @todo if we determine that it is important, for the author or 
+            // privileged user to be able to run previewers with draft filemetadata
+            // info, this can be addressed by either additional logic here or by 
+            // adding an explicit filemetadata_id parameter to this API.
+            FileMetadata fileMetadata;
+            try {
+                fileMetadata = dataFile.getLatestPublishedFileMetadata();
+            } catch (UnsupportedOperationException uoex) {
+                fileMetadata = dataFile.getDraftFileMetadata();
+            }
             if (fileMetadata == null) {
                 return error(BAD_REQUEST, "File metadata not found.");
             }
 
             // Check if the file is restricted or embargoed
-            boolean isRestricted = dataFile.isRestricted() || fileMetadata.getDatasetVersion().isDraft()
-                    || FileUtil.isActivelyEmbargoed(fileMetadata) || fileMetadata.getDatasetVersion().isDeaccessioned()
-                    || FileUtil.isRetentionExpired(fileMetadata);
+            boolean isRestricted = dataFile.isRestricted() || dataFile.isUnpublishedDraftFile()
+                    || FileUtil.isActivelyEmbargoed(dataFile) || dataFile.isDeaccessioned()
+                    || FileUtil.isRetentionExpired(dataFile);
             boolean hasPermission = true;
             if (isRestricted) {
                 hasPermission = permissionSvc.requestOn(req, dataFile).has(Permission.DownloadFile);
@@ -1023,13 +1041,30 @@ public class Files extends AbstractApiBean {
 
             // Determine if we need an API token for authentication
             ApiToken apiToken = null;
-            if (user.isAuthenticated() && isRestricted) {
+            if (user.isAuthenticated() && (isRestricted || guestbookResponse != null)) {
                 apiToken = authSvc.getValidApiTokenForUser(user);
+            }
+
+            // Check if Guestbook Response is required
+            Dataset ds = dataFile.getOwner();
+            // If file is in the draft, no guestbook response required
+            if (guestbookResponse == null && !dataFile.isUnpublishedDraftFile() && ds.hasEnabledGuestbook() && !ds.getEffectiveGuestbookEntryAtRequest()) {
+                return error(BAD_REQUEST, (BundleUtil.getStringFromBundle("access.api.download.failure.guestbookResponseMissing", List.of(ds.getGuestbook().getId().toString()))));
+            }
+            // Write the Guestbook Response
+            Long guestbookResponseId = null;
+            if (guestbookResponse != null) {
+                guestbookResponse.setEventType(externalTool.getDisplayName()); // unlike jsf, we will use the tool name - e.g. 'View Image' - in all cases
+                List<String> gbridList = fileDownloadService.writeGuestbookResponseRecords(guestbookResponse, List.of(dataFile));
+                if (gbridList != null && !gbridList.isEmpty()) {
+                    //Get the last one / the one with the latest date
+                    guestbookResponseId = Long.parseLong(gbridList.getLast());
+                }
             }
 
             // Create the external tool handler
             ExternalToolHandler externalToolHandler = new ExternalToolHandler(externalTool, dataFile, apiToken,
-                    fileMetadata, locale);
+                    fileMetadata, locale, guestbookResponseId);
 
             // Get the tool URL
             String toolUrl;
@@ -1040,8 +1075,12 @@ public class Files extends AbstractApiBean {
             }
 
             // Return the URL in a JSON response
-            return ok(JsonUtil.createObjectBuilder().add("toolUrl", toolUrl).add("displayName", externalTool.getDisplayName())
-                    .add("fileId", dataFile.getId()).add("preview", preview));
+            JsonObjectBuilder job = JsonUtil.createObjectBuilder().add("toolUrl", toolUrl).add("displayName", externalTool.getDisplayName())
+                    .add("fileId", dataFile.getId()).add("preview", preview);
+            if (guestbookResponseId != null) {
+                job.add("gbrids", guestbookResponseId);
+            }
+            return ok(job);
 
         } catch (Exception ex) {
             logger.log(Level.SEVERE, "Error getting external tool URL: " + ex.getMessage(), ex);
@@ -1069,7 +1108,10 @@ public class Files extends AbstractApiBean {
             @Parameter(description = "File metadata database id.", required = true)
             @PathParam("fmid") long fmid,
             @Parameter(description = "Locale used when creating the external tool parameter payload.")
-            @QueryParam(value = "locale") String locale) {
+            @QueryParam(value = "locale") String locale,
+            @Parameter(description = "Numeric id of the Guestbook response.")
+            @QueryParam("guestbookResponseId") Long guestbookResponseId) {
+
         ExternalTool externalTool = externalToolService.findById(externalToolId);
         if(externalTool == null) {
             return error(BAD_REQUEST, "External tool not found.");
@@ -1087,9 +1129,9 @@ public class Files extends AbstractApiBean {
 
         URLTokenUtil eth = null;
 
-        eth = new ExternalToolHandler(externalTool, target.getDataFile(), apiToken, target, locale);
+        eth = new ExternalToolHandler(externalTool, target.getDataFile(), apiToken, target, locale, guestbookResponseId);
         return ok(eth.createPostBody(eth.getParams(JsonUtil.getJsonObject(externalTool.getToolParameters())), JsonUtil.getJsonArray(externalTool.getAllowedApiCalls())));
-    }
+        }
 
     @GET
     @Path("fixityAlgorithm")

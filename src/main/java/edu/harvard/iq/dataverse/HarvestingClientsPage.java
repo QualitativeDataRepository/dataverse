@@ -122,7 +122,7 @@ public class HarvestingClientsPage implements java.io.Serializable {
                 return "";
             }
         } else if (!isSuperUser()) {
-            return navigationWrapper.notAuthorized(); 
+            return navigationWrapper.notAuthorized();
         }
         
         if (dataverseId != null) {

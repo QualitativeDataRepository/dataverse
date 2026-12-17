@@ -7,7 +7,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.DatasetFieldUtil;
 import edu.harvard.iq.dataverse.util.FileMetadataUtil;
 
@@ -92,7 +92,7 @@ public class UpdateDatasetVersionCommand extends AbstractDatasetCommand<Dataset>
     @Override
     public Dataset execute(CommandContext ctxt) throws CommandException {
         if ( ! (getUser() instanceof AuthenticatedUser) ) {
-            throw new IllegalCommandException("Only authenticated users can update datasets", this);
+            throw new UserFacingIllegalCommandException("Only authenticated users can update datasets", this);
         }
 
         Dataset theDataset = getDataset();        

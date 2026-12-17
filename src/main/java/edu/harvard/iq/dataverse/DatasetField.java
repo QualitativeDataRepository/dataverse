@@ -326,7 +326,7 @@ public class DatasetField implements Serializable {
 
         String sanitizedValue = datasetFieldType.isSanitizeHtml() ? MarkupChecker.sanitizeBasicHTML(value) : value;
         if (!datasetFieldType.isSanitizeHtml() && datasetFieldType.isEscapeOutputText()) {
-            sanitizedValue = MarkupChecker.stripAllTags(sanitizedValue);
+            sanitizedValue = MarkupChecker.plainTextWithAllTagsStripped(sanitizedValue);
         }
         return sanitizedValue;
     }

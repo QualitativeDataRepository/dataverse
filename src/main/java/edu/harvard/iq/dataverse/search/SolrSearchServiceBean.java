@@ -135,6 +135,9 @@ public class SolrSearchServiceBean implements SearchService {
 
         SolrQuery solrQuery = new SolrQuery();
         query = SearchUtil.sanitizeQuery(query);
+        for (String filterQuery : filterQueries) {
+            solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
+        }
         boolean avoidJoin = FeatureFlags.AVOID_EXPENSIVE_SOLR_JOIN.enabled();
         String permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, onlyDatatRelatedToMe, addFacets, avoidJoin);
         if(settingsService.isTrueForKey(SettingsServiceBean.Key.SolrFullTextIndexing, false)) {
@@ -169,9 +172,6 @@ public class SolrSearchServiceBean implements SearchService {
         solrQuery.setParam("facet.query", "*");
         solrQuery.addFacetField(SearchFields.TYPE); // this one is always performed
 
-        for (String filterQuery : filterQueries) {
-            solrQuery.addFilterQuery(filterQuery);
-        }
         if (geoPoint != null && !geoPoint.isBlank() && geoRadius != null && !geoRadius.isBlank()) {
             solrQuery.setParam("pt", geoPoint);
             solrQuery.setParam("d", geoRadius);
@@ -248,6 +248,8 @@ public class SolrSearchServiceBean implements SearchService {
         if (addHighlights) {
             //QDR - need original highlights
             solrQuery.setHighlight(true).setParam("hl.method","original").setHighlightSnippets(1).setHighlightRequireFieldMatch(true);
+            // tells Solr to HTML-escape the original field text inside highlighted snippets while leaving the highlight tags themselves unescaped (so matched words can be bolded, etc.)
+            solrQuery.setParam("hl.encoder", "html");
             Integer fragSize = systemConfig.getSearchHighlightFragmentSize();
             if (fragSize != null) {
                 solrQuery.setHighlightFragsize(fragSize);
@@ -656,7 +658,6 @@ public class SolrSearchServiceBean implements SearchService {
                  * JSON.
                  */
 //                solrSearchResult.setApiUrl(baseUrl + "/api/meta/datafile/" + entityid);
-                //solrSearchResult.setImageUrl(baseUrl + "/api/access/fileCardImage/" + entityid);
                 solrSearchResult.setName(name);
                 solrSearchResult.setFiletype(filetype);
                 solrSearchResult.setFileContentType(fileContentType);
@@ -1236,4 +1237,3 @@ public class SolrSearchServiceBean implements SearchService {
         return (groups!=null &&groups.equals(ALL_GROUPS));
     }
 }
-

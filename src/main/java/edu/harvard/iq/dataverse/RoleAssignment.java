@@ -70,7 +70,7 @@ import jakarta.persistence.UniqueConstraint;
                 "AND ra.definitionpoint_id = ?2",
         resultSetMapping = "AssigneeIdentifierMapping"),
     @NamedNativeQuery(
-            name = "RoleAssignment.findAssigneesWithPermissionOnDvObject",
+            name = "RoleAssignment.findAssigneesWithPermissionsOnDvObject",
             query = "WITH RECURSIVE owner_hierarchy(id, owner_id, permissionroot) AS ( " +
                     "    SELECT dvo.id, dvo.owner_id, COALESCE(dv.permissionroot, false) " +
                     "    FROM dvobject dvo " +
@@ -87,8 +87,9 @@ import jakarta.persistence.UniqueConstraint;
                     "FROM roleassignment ra " +
                     "JOIN dataverserole dr ON ra.role_id = dr.id " +
                     "JOIN owner_hierarchy oh ON ra.definitionpoint_id = oh.id " +
-                    "WHERE get_bit(dr.permissionbits::bit(64), ?1) = '1'",
-            resultSetMapping = "AssigneeIdentifierMapping"),
+                    "WHERE (dr.permissionbits::bit(64) & (?1::bigint)::bit(64)) != 0::bit(64)",
+            resultSetMapping = "AssigneeIdentifierMapping"
+    ),
     @NamedNativeQuery(
         name = "RoleAssignment.findAssigneesWithPermissionOnDatasetChildren",
         query = "SELECT ra.definitionpoint_id, array_agg(ra.assigneeidentifier) as assignees " +
@@ -96,7 +97,7 @@ import jakarta.persistence.UniqueConstraint;
                 "JOIN dvobject dob ON ra.definitionpoint_id = dob.id " +
                 "JOIN dataverserole dr ON ra.role_id = dr.id " +
                 "WHERE dob.owner_id = ?1 " +
-                "AND get_bit(dr.permissionbits::bit(64), ?2) = '1' " +
+                "AND (dr.permissionbits::bit(64) & (?2::bigint)::bit(64)) != 0::bit(64) " +
                 "GROUP BY ra.definitionpoint_id",
         resultSetMapping = "AssigneesByDefinitionPointMapping"
     )
