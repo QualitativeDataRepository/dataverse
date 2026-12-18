@@ -192,7 +192,7 @@
                                                                       <f:passThroughAttribute name="data-cvoc-index" value="#{compoundValuesStatus.index}" />
                                                         </h:outputText>
                                                         <!-- Cvoc for others fields -->
-                                                        <h:outputText value="#{cvPart.key.value}"
+                                                        <h:outputText value="#{cvPart.key.sanitizedRawValue}"
                                                                       escape="#{cvPart.key.datasetFieldType.isEscapeOutputText()}"
                                                                       rendered="#{(cvocOnDsfApplies or cvocOnCvPart)
                                                                             and settingsWrapper.isCvocField(cvPart.key.datasetFieldType.id)

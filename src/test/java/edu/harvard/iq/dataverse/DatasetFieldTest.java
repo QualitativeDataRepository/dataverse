@@ -83,6 +83,34 @@ class DatasetFieldTest {
     }
 
     @Test
+    void testCompoundDisplayValueMapSanitizesTextboxHtml() {
+        DatasetFieldType type = new DatasetFieldType("child", FieldType.TEXTBOX, false);
+        DatasetField child = new DatasetField();
+        child.setDatasetFieldType(type);
+        child.setSingleValue("<script>alert('unsafe')</script><b>safe</b>");
+
+        DatasetFieldCompoundValue compoundValue = new DatasetFieldCompoundValue();
+        DatasetField parent = new DatasetField();
+        parent.setDatasetFieldType(new DatasetFieldType("parent", FieldType.TEXT, false));
+        compoundValue.setParentDatasetField(parent);
+        compoundValue.getChildDatasetFields().add(child);
+
+        assertEquals("<b>safe</b>", compoundValue.getDisplayValueMap().get(child));
+    }
+
+    @Test
+    void testSanitizedRawValueDoesNotApplyDisplayFormat() {
+        DatasetFieldType type = new DatasetFieldType("child", FieldType.TEXTBOX, false);
+        type.setDisplayFormat("Display: #VALUE");
+        DatasetField child = new DatasetField();
+        child.setDatasetFieldType(type);
+        child.setSingleValue("<script>alert('unsafe')</script><b>safe</b>");
+
+        assertEquals("<b>safe</b>", child.getSanitizedRawValue());
+        assertEquals("Display: <b>safe</b>", child.getDisplayValue());
+    }
+
+    @Test
     void testCompoundDisplayValueMapUsesLanguageForControlledVocabularyValues() {
         DatasetFieldType type = new DatasetFieldType("child", FieldType.TEXT, true);
         type.setAllowControlledVocabulary(true);
