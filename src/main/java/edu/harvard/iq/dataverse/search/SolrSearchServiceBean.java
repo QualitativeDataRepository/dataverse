@@ -31,6 +31,7 @@ import org.apache.solr.client.solrj.response.FacetField;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.RangeFacet;
 import org.apache.solr.client.solrj.response.SpellCheckResponse;
+import org.apache.solr.client.solrj.util.ClientUtils;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 
@@ -47,6 +48,8 @@ public class SolrSearchServiceBean implements SearchService {
     private static final Logger logger = Logger.getLogger(SolrSearchServiceBean.class.getCanonicalName());
 
     private static final String ALL_GROUPS = "*";
+
+    private static final String PERMISSION_GROUPS_PARAMETER = "permissionGroups";
 
     /**
      * We're trying to make the SolrSearchServiceBean lean, mean, and fast, with as
@@ -304,15 +307,7 @@ public class SolrSearchServiceBean implements SearchService {
         // -----------------------------------
         // PERMISSION FILTER QUERY
         // -----------------------------------
-        String permFilterQuery = buildPermissionFilterQuery(avoidJoin, permissionFilterGroups);
-        logger.fine("Permission Filter Query: " + permFilterQuery);
-        if (!permFilterQuery.isEmpty()) {
-            String[] filterParts = permFilterQuery.split("&q2=");
-            solrQuery.addFilterQuery(filterParts[0]);
-            if(filterParts.length > 1 ) {
-                solrQuery.add("q2", filterParts[1]);
-            }
-        }
+        addPermissionFilterQuery(dataverseRequest, solrQuery, onlyDatatRelatedToMe, addFacets);
         
         /**
          * @todo: do sanity checking... throw error if negative
@@ -1042,15 +1037,7 @@ public class SolrSearchServiceBean implements SearchService {
         // -----------------------------------
         // PERMISSION FILTER QUERY
         // -----------------------------------
-        String permFilterQuery = buildPermissionFilterQuery(avoidJoin, permissionFilterGroups);
-        logger.fine("simpleSearch permFilterQuery: " + permFilterQuery);
-        if (!permFilterQuery.isEmpty()) {
-            String[] filterParts = permFilterQuery.split("&q2=");
-            solrQuery.addFilterQuery(filterParts[0]);
-            if(filterParts.length > 1 ) {
-                solrQuery.add("q2", filterParts[1]);
-            }
-        }
+        addPermissionFilterQuery(dataverseRequest, solrQuery, false, !(facets == null || facets.isEmpty()));
 
         solrQuery.setStart(paginationStart);
         solrQuery.setRows(numResultsPerPage);
@@ -1201,8 +1188,8 @@ public class SolrSearchServiceBean implements SearchService {
         if (!avoidJoin) {
             // Add the public group
             groupList.add(0, IndexServiceBean.getPublicGroupString());
-        } 
-        logger.fine("GroupList size: " + groupList.size());
+        }
+
         String groupString = null;
         //If we have additional groups, format them correctly into a search string, with parens if there is more than one
         if (groupList.size() > 1) {
@@ -1214,23 +1201,118 @@ public class SolrSearchServiceBean implements SearchService {
         return groupString;
     }
     
-    private String buildPermissionFilterQuery(boolean avoidJoin, String permissionFilterGroups) {
-        String query = (avoidJoin&& !isAllGroups(permissionFilterGroups)) ? SearchFields.PUBLIC_OBJECT + ":" + true : "";
-        if (permissionFilterGroups != null && !isAllGroups(permissionFilterGroups)) {
-            if (!query.isEmpty()) {
-                query = "(" + query + " OR " + "{!join from=" + SearchFields.DEFINITION_POINT + " to=id v=$q2})&q2=" + SearchFields.DISCOVERABLE_BY + ":" + permissionFilterGroups;
-            } else {
-                query = "{!join from=" + SearchFields.DEFINITION_POINT + " to=id v=$q2}&q2=" + SearchFields.DISCOVERABLE_BY + ":" + permissionFilterGroups;
+    private void addPermissionFilterQuery(DataverseRequest dataverseRequest, SolrQuery solrQuery, boolean onlyDatatRelatedToMe, boolean addFacets) {
+
+        User user = dataverseRequest.getUser();
+        if (user == null) {
+            throw new NullPointerException("user cannot be null");
+        }
+        if (solrQuery == null) {
+            throw new NullPointerException("solrQuery cannot be null");
+        }
+
+        if (user instanceof PrivateUrlUser) {
+            user = GuestUser.get();
+        }
+
+        ArrayList<String> groupList = new ArrayList<>();
+        AuthenticatedUser au = null;
+        Set<Group> groups;
+
+        boolean avoidJoin = FeatureFlags.AVOID_EXPENSIVE_SOLR_JOIN.enabled();
+
+        if (user instanceof AuthenticatedUser) {
+            au = (AuthenticatedUser) user;
+
+            // ----------------------------------------------------
+            // Is this a Super User?
+            // If so, they can see everything
+            // ----------------------------------------------------
+            if (au.isSuperuser()) {
+                // Somewhat dangerous because this user (a superuser) will be able
+                // to see everything in Solr with no regard to permissions. But it's
+                // been this way since Dataverse 4.0. So relax. :)
+
+                applyPermissionFilterQuery(solrQuery, avoidJoin, List.of(), true);
+                return;
+            }
+
+            // ----------------------------------------------------
+            // User is logged in AND onlyDatatRelatedToMe == true
+            // Yes, give back everything -> the settings will be in
+            // the filterqueries given to search
+            // ----------------------------------------------------
+            if (onlyDatatRelatedToMe == true) {
+                if (systemConfig.myDataDoesNotUsePermissionDocs()) {
+                    logger.fine("old 4.2 behavior: MyData is not using Solr permission docs");
+                    applyPermissionFilterQuery(solrQuery, avoidJoin, List.of(), true);
+                    return;
+                } else {
+                    // fall-through
+                    logger.fine("new post-4.2 behavior: MyData is using Solr permission docs");
+                }
+            }
+            // ----------------------------------------------------
+            // Work with Authenticated User who is not a Superuser
+            // ----------------------------------------------------
+            groupList.add(IndexServiceBean.getGroupPerUserPrefix() + au.getId());
+        }
+
+        // In addition to the user referenced directly, we will also
+        // add joins on all the non-public groups that may exist for the
+        // user:
+
+        // Authenticated users, *and the GuestUser*, may be part of one or more groups; such
+        // as IP Groups.
+        groups = groupService.collectAncestors(groupService.groupsFor(dataverseRequest));
+
+        for (Group group : groups) {
+            String groupAlias = group.getAlias();
+            if (groupAlias != null && !groupAlias.isEmpty() && (!avoidJoin || !groupAlias.startsWith("builtIn"))) {
+                groupList.add(IndexServiceBean.getGroupPrefix() + groupAlias);
             }
         }
-        return query;
+
+        if (!avoidJoin) {
+            // Add the public group
+            groupList.add(0, IndexServiceBean.getPublicGroupString());
+        }
+
+        logger.fine("Groups: " + groupList);
+        applyPermissionFilterQuery(solrQuery, avoidJoin, groupList, false);
+        logger.fine("Permission Query: " + Arrays.toString(solrQuery.getFilterQueries()));
+    }
+
+    static void applyPermissionFilterQuery(SolrQuery solrQuery, boolean avoidJoin, List<String> permissionGroupTerms, boolean allGroups) {
+        if (allGroups) {
+            return;
+        }
+
+        String permissionFilterGroups = permissionGroupTerms.stream()
+                .map(ClientUtils::escapeQueryChars)
+                .collect(java.util.stream.Collectors.joining(" OR "));
+        if (permissionGroupTerms.size() > 1) {
+            permissionFilterGroups = "(" + permissionFilterGroups + ")";
+        }
+
+        String filterQuery = avoidJoin ? SearchFields.PUBLIC_OBJECT + ":true" : "";
+        if (!permissionFilterGroups.isEmpty()) {
+            String permissionGroupsQuery = SearchFields.DISCOVERABLE_BY + ":" + permissionFilterGroups;
+            String joinFilterQuery = "{!join from=" + SearchFields.DEFINITION_POINT + " to=id v=$" + PERMISSION_GROUPS_PARAMETER + "}";
+            filterQuery = filterQuery.isEmpty() ? joinFilterQuery : "(" + filterQuery + " OR " + joinFilterQuery + ")";
+            solrQuery.set(PERMISSION_GROUPS_PARAMETER, permissionGroupsQuery);
+        }
+
+        if (!filterQuery.isEmpty()) {
+            solrQuery.addFilterQuery(filterQuery);
+        }
     }
 
     private String buildPermissionGroupQuery(String permissionFilterGroups) {
         if (permissionFilterGroups != null && !isAllGroups(permissionFilterGroups)) {
             return SearchFields.FULL_TEXT_SEARCHABLE_BY + ":" + permissionFilterGroups;
         }
-        return null; 
+        return null;
     }
 
     private boolean isAllGroups(String groups) {
