@@ -47,9 +47,13 @@ public class SolrSearchServiceBean implements SearchService {
 
     private static final Logger logger = Logger.getLogger(SolrSearchServiceBean.class.getCanonicalName());
 
-    private static final String ALL_GROUPS = "*";
-
     private static final String PERMISSION_GROUPS_PARAMETER = "permissionGroups";
+
+    private record PermissionFilterGroups(List<String> terms, boolean allGroups) {
+        private PermissionFilterGroups {
+            terms = List.copyOf(terms);
+        }
+    }
 
     /**
      * We're trying to make the SolrSearchServiceBean lean, mean, and fast, with as
@@ -142,11 +146,11 @@ public class SolrSearchServiceBean implements SearchService {
             solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
         }
         boolean avoidJoin = FeatureFlags.AVOID_EXPENSIVE_SOLR_JOIN.enabled();
-        String permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, onlyDatatRelatedToMe, addFacets, avoidJoin);
+        PermissionFilterGroups permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, onlyDatatRelatedToMe, addFacets, avoidJoin);
         if(settingsService.isTrueForKey(SettingsServiceBean.Key.SolrFullTextIndexing, false)) {
-            query = SearchUtil.expandQuery(query, isPublicOnly(permissionFilterGroups), isAllGroups(permissionFilterGroups), avoidJoin);
+            query = SearchUtil.expandQuery(query, isPublicOnly(permissionFilterGroups), permissionFilterGroups.allGroups(), avoidJoin);
             logger.fine("Sanitized, Expanded Query: " + query);
-            String q1Query = buildPermissionGroupQuery(permissionFilterGroups);
+            String q1Query = buildPermissionGroupQuery(permissionFilterGroups.terms(), permissionFilterGroups.allGroups());
             if(StringUtils.isNotBlank(q1Query)) {
                 solrQuery.add("q1",  q1Query);
                 logger.fine("q1: " + q1Query);
@@ -997,11 +1001,11 @@ public class SolrSearchServiceBean implements SearchService {
         SolrQuery solrQuery = new SolrQuery();
         query = SearchUtil.sanitizeQuery(query);
         boolean avoidJoin = FeatureFlags.AVOID_EXPENSIVE_SOLR_JOIN.enabled();
-        String permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, false, !(facets == null || facets.isEmpty()), avoidJoin);
+        PermissionFilterGroups permissionFilterGroups = getPermissionFilterGroups(dataverseRequest, solrQuery, false, !(facets == null || facets.isEmpty()), avoidJoin);
         if (settingsService.isTrueForKey(SettingsServiceBean.Key.SolrFullTextIndexing, false)) {
-            query = SearchUtil.expandQuery(query, isPublicOnly(permissionFilterGroups), isAllGroups(permissionFilterGroups), avoidJoin);
+            query = SearchUtil.expandQuery(query, isPublicOnly(permissionFilterGroups), permissionFilterGroups.allGroups(), avoidJoin);
             logger.fine("Sanitized, Expanded Query: " + query);
-            String finalQ1Query = buildPermissionGroupQuery(permissionFilterGroups);
+            String finalQ1Query = buildPermissionGroupQuery(permissionFilterGroups.terms(), permissionFilterGroups.allGroups());
             if (StringUtils.isNotBlank(finalQ1Query)) {
                 solrQuery.add("q1", finalQ1Query);
                 logger.fine("q1: " + finalQ1Query);
@@ -1068,19 +1072,20 @@ public class SolrSearchServiceBean implements SearchService {
     }
 
     // Determine if the filter groups indicate a public-only search. That means no entries, or only public entries (group_public and/or group_buitlIn/all-users)
-    private boolean isPublicOnly(String permissionFilterGroups) {
-        if(StringUtils.isBlank(permissionFilterGroups)) {
+    private boolean isPublicOnly(PermissionFilterGroups permissionFilterGroups) {
+        if (permissionFilterGroups.allGroups()) {
+            return false;
+        }
+        List<String> groups = permissionFilterGroups.terms();
+        if (groups.isEmpty()) {
             return true;
         }
-        List<String> groups = Arrays.asList(permissionFilterGroups.split(","));
-        int count = 0;
-        if(groups.contains(IndexServiceBean.getPublicGroupString())) { 
-            count++;
+        if (groups.size() > 1) {
+            return false;
         }
-        if(groups.contains(IndexServiceBean.getGroupPrefix() + AllUsers.get().getAlias())) { 
-            count++;
-        }
-        return groups.size() == count;
+        String allUsersGroup = IndexServiceBean.getGroupPrefix() + AllUsers.get().getAlias();
+        String group = groups.get(0);
+        return group.equals(IndexServiceBean.getPublicGroupString()) || group.equals(allUsersGroup);
     }
 
     public String getLocaleTitle(String title,  String controlledvoc , String propertyfile) {
@@ -1117,7 +1122,7 @@ public class SolrSearchServiceBean implements SearchService {
      *
      * @return
      */
-    private String getPermissionFilterGroups(DataverseRequest dataverseRequest, SolrQuery solrQuery, boolean onlyDatatRelatedToMe, boolean addFacets, boolean avoidJoin) {
+    private PermissionFilterGroups getPermissionFilterGroups(DataverseRequest dataverseRequest, SolrQuery solrQuery, boolean onlyDatatRelatedToMe, boolean addFacets, boolean avoidJoin) {
 
         User user = dataverseRequest.getUser();
         if (user == null) {
@@ -1147,7 +1152,7 @@ public class SolrSearchServiceBean implements SearchService {
                 // to see everything in Solr with no regard to permissions. But it's
                 // been this way since Dataverse 4.0. So relax. :)
 
-                return ALL_GROUPS;
+                return new PermissionFilterGroups(List.of(), true);
             }
 
             // ----------------------------------------------------
@@ -1158,7 +1163,7 @@ public class SolrSearchServiceBean implements SearchService {
             if (onlyDatatRelatedToMe == true) {
                 if (systemConfig.myDataDoesNotUsePermissionDocs()) {
                     logger.fine("old 4.2 behavior: MyData is not using Solr permission docs");
-                    return ALL_GROUPS;
+                    return new PermissionFilterGroups(List.of(), true);
                 } else {
                     // fall-through
                     logger.fine("new post-4.2 behavior: MyData is using Solr permission docs");
@@ -1190,15 +1195,8 @@ public class SolrSearchServiceBean implements SearchService {
             groupList.add(0, IndexServiceBean.getPublicGroupString());
         }
 
-        String groupString = null;
-        //If we have additional groups, format them correctly into a search string, with parens if there is more than one
-        if (groupList.size() > 1) {
-            groupString = "(" + StringUtils.join(groupList, " OR ") + ")";
-        } else if (groupList.size() == 1) {
-            groupString = groupList.get(0);
-        }
-        logger.fine("Returning groups: " + groupString);
-        return groupString;
+        logger.fine("Returning groups: " + groupList);
+        return new PermissionFilterGroups(groupList, false);
     }
     
     private void addPermissionFilterQuery(DataverseRequest dataverseRequest, SolrQuery solrQuery, boolean onlyDatatRelatedToMe, boolean addFacets) {
@@ -1308,14 +1306,16 @@ public class SolrSearchServiceBean implements SearchService {
         }
     }
 
-    private String buildPermissionGroupQuery(String permissionFilterGroups) {
-        if (permissionFilterGroups != null && !isAllGroups(permissionFilterGroups)) {
-            return SearchFields.FULL_TEXT_SEARCHABLE_BY + ":" + permissionFilterGroups;
+    static String buildPermissionGroupQuery(List<String> groupTerms, boolean allGroups) {
+        if (allGroups || groupTerms.isEmpty()) {
+            return null;
         }
-        return null;
-    }
-
-    private boolean isAllGroups(String groups) {
-        return (groups!=null &&groups.equals(ALL_GROUPS));
+        String permissionGroups = groupTerms.stream()
+                .map(ClientUtils::escapeQueryChars)
+                .collect(java.util.stream.Collectors.joining(" OR "));
+        if (groupTerms.size() > 1) {
+            permissionGroups = "(" + permissionGroups + ")";
+        }
+        return SearchFields.FULL_TEXT_SEARCHABLE_BY + ":" + permissionGroups;
     }
 }

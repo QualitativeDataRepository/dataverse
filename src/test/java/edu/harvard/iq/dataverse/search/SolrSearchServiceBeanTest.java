@@ -75,4 +75,18 @@ public class SolrSearchServiceBeanTest {
         assertNull(solrQuery.getFilterQueries());
         assertNull(solrQuery.get("permissionGroups"));
     }
+
+    @Test
+    public void escapesLegacyAliasesInFullTextPermissionQuery() {
+        String legacyGroupTerm = "group_explicit/8-x) OR (*:*)&q1={!xmlparser}";
+
+        String fullTextPermissionQuery = SolrSearchServiceBean.buildPermissionGroupQuery(
+                List.of("group_user42", legacyGroupTerm), false);
+
+        assertTrue(fullTextPermissionQuery.startsWith(SearchFields.FULL_TEXT_SEARCHABLE_BY + ":(group_user42 OR "));
+        assertFalse(fullTextPermissionQuery.contains(") OR (*:*)"));
+        assertFalse(fullTextPermissionQuery.contains("{!xmlparser}"));
+        assertTrue(fullTextPermissionQuery.contains("\\)"));
+        assertTrue(fullTextPermissionQuery.contains("\\{"));
+    }
 }
