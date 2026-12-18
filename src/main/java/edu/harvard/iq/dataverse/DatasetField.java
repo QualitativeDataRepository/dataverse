@@ -252,6 +252,11 @@ public class DatasetField implements Serializable {
         return null;
     }
 
+    public String getSanitizedRawValue() {
+        String value = getValue();
+        return datasetFieldType.isSanitizeHtml() ? MarkupChecker.sanitizeBasicHTML(value) : value;
+    }
+
     public String getDisplayValue() {
         return getDisplayValue(null);
     }
